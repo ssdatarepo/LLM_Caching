@@ -26,14 +26,11 @@ JSON_LOG_PATH = sys.argv[4]  # Base directory where per-sheet log JSON files wil
 # =========================================================
 # CONFIG
 # =========================================================
-# The worker uses a DIFFERENT service account from master_controller.py (ss.json vs
-# cred.json), so it needs its own JSON variable — reusing master_controller's
-# GOOGLE_CREDS_JSON would silently authenticate the worker as the wrong account.
-#
-# On Railway: set WORKER_CREDS_JSON to the full contents of ss.json (or whichever
-# key the worker should use). Locally, WORKER_CREDS_FILE still works as before.
-WORKER_CREDS_JSON = os.environ.get("GOOGLE_CREDS_JSON")
-credFile = os.environ.get("GOOGLE_CREDS_JSON", "/home/tracxn-lp-460/Desktop/promptCachingPython/ss.json")
+# Same service account as master_controller.py, so this reuses GOOGLE_CREDS_JSON
+# rather than requiring a second Railway variable. WORKER_CREDS_JSON is still checked
+# first in case you ever do split the accounts later, but you don't need to set it.
+WORKER_CREDS_JSON = os.environ.get("WORKER_CREDS_JSON") or os.environ.get("GOOGLE_CREDS_JSON")
+credFile = os.environ.get("WORKER_CREDS_FILE", "/home/tracxn-lp-460/Desktop/promptCachingPython/ss.json")
 MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "10"))  # concurrent rows per individual sheet
 
 # =========================================================
@@ -59,8 +56,8 @@ def get_gspread_client():
         creds = Credentials.from_service_account_file(credFile, scopes=scopes)
     else:
         raise RuntimeError(
-            "No worker credentials found: set WORKER_CREDS_JSON (paste the full "
-            f"service-account JSON) or point WORKER_CREDS_FILE at a real file path. "
+            "No worker credentials found: set GOOGLE_CREDS_JSON (shared with "
+            "master_controller.py) or point WORKER_CREDS_FILE at a real file path. "
             f"Got credFile={credFile!r}"
         )
     return gspread.authorize(creds)
