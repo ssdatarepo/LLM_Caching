@@ -32,8 +32,8 @@ JSON_LOG_PATH = sys.argv[4]  # Base directory where per-sheet log JSON files wil
 #
 # On Railway: set WORKER_CREDS_JSON to the full contents of ss.json (or whichever
 # key the worker should use). Locally, WORKER_CREDS_FILE still works as before.
-WORKER_CREDS_JSON = os.environ.get("WORKER_CREDS_JSON")
-credFile = os.environ.get("WORKER_CREDS_FILE", "/home/tracxn-lp-460/Desktop/promptCachingPython/ss.json")
+WORKER_CREDS_JSON = os.environ.get("GOOGLE_CREDS_JSON")
+credFile = os.environ.get("GOOGLE_CREDS_JSON", "/home/tracxn-lp-460/Desktop/promptCachingPython/ss.json")
 MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "10"))  # concurrent rows per individual sheet
 
 # =========================================================
