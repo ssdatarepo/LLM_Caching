@@ -1,0 +1,8 @@
+[build]
+builder = "dockerfile"
+
+[deploy]
+# This is a long-running orchestrator (master_controller loops forever), not a cron job.
+# ON_FAILURE restarts it if it crashes but leaves a clean exit alone.
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 10
