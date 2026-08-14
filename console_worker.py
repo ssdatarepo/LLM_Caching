@@ -14,8 +14,8 @@ from google.genai import types
 
 # Expect Sheet ID, API Key, Email, and JSON Log Path from the Master Script Arguments
 if len(sys.argv) < 5:
-    print("❌ Error: Missing command line arguments for worker process.")
-    print("Usage: python console_worker.py <spreadsheet_id> <api_key> <user_email> <json_log_path>")
+    print("❌ Error: Missing command line arguments for worker process.", flush=True)
+    print("Usage: python console_worker.py <spreadsheet_id> <api_key> <user_email> <json_log_path>", flush=True)
     sys.exit(1)
 
 spreadsheet_id = sys.argv[1]
@@ -26,14 +26,16 @@ JSON_LOG_PATH = sys.argv[4]  # Base directory where per-sheet log JSON files wil
 # =========================================================
 # CONFIG
 # =========================================================
-# credFile = "/home/tracxn-lp-460/Desktop/promptCachingPython/cred.json"
-# credFile = "/home/tracxn-lp-460/Desktop/promptCachingPython/promptgenerationgemini.json"
-# NOTE: the worker uses a DIFFERENT service account from master_controller.py (ss.json vs
-# cred.json), so it gets its own variable. Set WORKER_CREDS_FILE when they really are two
-# accounts; if one account covers both, point both vars at the same file.
+# The worker uses a DIFFERENT service account from master_controller.py (ss.json vs
+# cred.json), so it needs its own JSON variable — reusing master_controller's
+# GOOGLE_CREDS_JSON would silently authenticate the worker as the wrong account.
+#
+# On Railway: set WORKER_CREDS_JSON to the full contents of ss.json (or whichever
+# key the worker should use). Locally, WORKER_CREDS_FILE still works as before.
+WORKER_CREDS_JSON = os.environ.get("WORKER_CREDS_JSON")
 credFile = os.environ.get("WORKER_CREDS_FILE", "/home/tracxn-lp-460/Desktop/promptCachingPython/ss.json")
 MAX_WORKERS = int(os.environ.get("MAX_WORKERS", "10"))  # concurrent rows per individual sheet
-    
+
 # =========================================================
 # CLIENT INITIALIZATIONS
 # =========================================================
@@ -44,7 +46,23 @@ os.makedirs(JSON_LOG_PATH, exist_ok=True)
 
 def get_gspread_client():
     scopes = ["https://www.googleapis.com/auth/spreadsheets"]
-    creds = Credentials.from_service_account_file(credFile, scopes=scopes)
+    if WORKER_CREDS_JSON:
+        try:
+            info = json.loads(WORKER_CREDS_JSON)
+        except json.JSONDecodeError as e:
+            raise RuntimeError(
+                "WORKER_CREDS_JSON is set but isn't valid JSON. Paste the raw contents "
+                "of the worker's service-account key file, with no extra quoting."
+            ) from e
+        creds = Credentials.from_service_account_info(info, scopes=scopes)
+    elif os.path.exists(credFile):
+        creds = Credentials.from_service_account_file(credFile, scopes=scopes)
+    else:
+        raise RuntimeError(
+            "No worker credentials found: set WORKER_CREDS_JSON (paste the full "
+            f"service-account JSON) or point WORKER_CREDS_FILE at a real file path. "
+            f"Got credFile={credFile!r}"
+        )
     return gspread.authorize(creds)
 
 
@@ -65,7 +83,7 @@ def createDomainExtractInput(domain, extract, explicit_rule):
     return f"""Based on the cached system instructions, evaluate the company.
 
     Domain: {domain}\n\nExtracts:\n{extract}\n
-    
+
     Output Rule:\n{rule_section}"""
 
 
@@ -109,10 +127,10 @@ def save_sheet_log(total_rows, log_entries):
         with open(filepath, "w", encoding="utf-8") as f:
             json.dump(log_data, f, indent=2, ensure_ascii=False)
 
-        print(f"📁 [{spreadsheet_id[:6]}...] Log saved -> {filepath}")
+        print(f"📁 [{spreadsheet_id[:6]}...] Log saved -> {filepath}", flush=True)
         return filepath
     except Exception as e:
-        print(f"⚠️ [{spreadsheet_id[:6]}...] Could not save log file: {e}")
+        print(f"⚠️ [{spreadsheet_id[:6]}...] Could not save log file: {e}", flush=True)
         return None
 
 
@@ -159,7 +177,7 @@ def process_row(idx, row, model, cache_id, provider, total_rows, cache_hours, ex
             completed_count += 1
             status = "❌" if ("ERROR" in response_text or "Blocked" in response_text) else "✅"
             log_line = f"[{spreadsheet_id[:6]}...] {status} [{completed_count}/{total_rows}] {domain} - {response_text}"
-            print(log_line)
+            print(log_line, flush=True)
             log_entries.append(log_line)
 
         return idx, [response_text], original_usage
@@ -168,7 +186,7 @@ def process_row(idx, row, model, cache_id, provider, total_rows, cache_hours, ex
             completed_count += 1
             domain_label = row[0] if row and len(row) >= 1 and row[0] else "UNKNOWN"
             log_line = f"[{spreadsheet_id[:6]}...] ❌ [{completed_count}/{total_rows}] {domain_label} - ERROR: {str(e)}"
-            print(log_line)
+            print(log_line, flush=True)
             log_entries.append(log_line)
         return idx, [f"ERROR: {str(e)}"], None
 
@@ -216,8 +234,10 @@ def doSomething(spreadsheet):
         log_entries = []
 
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-            futures = [executor.submit(process_row, idx, row, model, cache_id, provider, total_rows, cache_hours, explicitRule, log_entries) for idx, row in
-                       enumerate(domainsAndExtracts, start=5)]
+            futures = [
+                executor.submit(process_row, idx, row, model, cache_id, provider, total_rows, cache_hours, explicitRule,
+                                log_entries) for idx, row in
+                enumerate(domainsAndExtracts, start=5)]
             for future in as_completed(futures):
                 idx, response_data, usage_data = future.result()
                 responses[idx - 5] = response_data
@@ -234,11 +254,11 @@ def doSomething(spreadsheet):
             try:
                 usage_sheet.append_rows(usageList)
             except Exception as e:
-                print(f"Could not append logs: {e}")
+                print(f"Could not append logs: {e}", flush=True)
 
         LLM_Sheet.update([["Completed/Idle"]], "E2")
     except Exception as e:
-        print(f"❌ Error executing Console [{spreadsheet_id[:6]}...]: {e}")
+        print(f"❌ Error executing Console [{spreadsheet_id[:6]}...]: {e}", flush=True)
 
 
 def checkStatus():
